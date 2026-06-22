@@ -1,0 +1,48 @@
+# Summary
+
+Click's multiple=True option allows a CLI flag to be specified any number of times. Currently there is no built-in way to enforce that the option is given at least N times or at most M times. This issue tracks adding min_count and max_count parameters to constrain occurrence counts.
+
+#Motivation
+  
+Many CLI tools need constrained repetition. A --plugin flag might require at least one plugin but no more than ten. A --env flag may be useful in sets of exactly two. Today, developers work around this with manual callbacks, which bypasses Click's help-text machinery and duplicates validation logic. A built-in solution integrates with help text, error reporting, and all input sources uniformly.
+
+# Expected behavior
+
+After this change, the following usage must work correctly:
+```
+  @click.command()
+  @click.option("--file", multiple=True, min_count=1, max_count=3)
+  def process(file):
+      for f in file:
+          click.echo(f)
+```
+
+  1. Providing 1, 2, or 3 --file arguments succeeds.
+  2. Providing 0 --file arguments fails with a BadParameter error indicating a minimum of 1 is required.
+  3. Providing 4 or more --file arguments fails with a BadParameter error indicating a maximum of 3 is allowed.
+  4. The help text for --file must display the count constraint in the [...] annotation that Click appends to option help, consistent with how IntRange constraints are shown for numeric options.
+  5. When MY_OPT is set as an environment variable and the option has envvar="MY_OPT", the values produced by splitting the environment variable string count toward min_count and max_count exactly as CLI-provided values do. For example, if the env var expands to 4 separate values
+  and max_count=3, the invocation must fail.
+  6. min_count=0 must be equivalent to having no minimum (do not raise for zero occurrences).
+  7. max_count=None must be equivalent to having no maximum.
+
+# Constraints
+
+- min_count and max_count apply only to options that have multiple=True. Specifying them on any other option type must raise a TypeError at construction time.
+- When min_count >= 1, the option's validation behavior must be consistent with required=True: providing zero occurrences must raise an error. The developer must be able to set both min_count=1 and required=True without conflict or redundancy.
+- When nargs > 1 is combined with multiple=True, the count constrained by min_count and max_count is the number of invocations (occurrences), not the number of individual values. For example, --point 1 2 --point 3 4 with nargs=2 has an occurrence count of 2, not 4.
+- Do not change any existing behavior. All existing tests must continue to pass.
+- Follow the conventions established by existing option constraints (IntRange, FloatRange, show_envvar, show_default) for error messages and help-text formatting.
+
+# Acceptance criteria
+
+  1. An option with multiple=True, min_count=2 invoked once raises BadParameter with a message indicating the minimum count.
+  2. An option with multiple=True, max_count=3 invoked four times raises BadParameter with a message indicating the maximum count.
+  3. An option with multiple=True, min_count=1, max_count=3 invoked twice succeeds and delivers the correct values to the callback.
+  4. --help output for an option with min_count=1, max_count=3 includes the count constraint in the help annotation (visible somewhere in the help line for that option).
+  5. An environment variable set to a whitespace-separated string of 4 values, with max_count=3, causes the invocation to fail with a BadParameter error.
+  6. An environment variable set to a whitespace-separated string of 2 values, with min_count=2, max_count=5, causes the invocation to succeed.
+  7. Option(["-x"], multiple=True, min_count=1) does not raise at construction time; Option(["-x"], multiple=False, min_count=1) does raise a TypeError at construction time.
+  8. Option(["-x"], multiple=True, min_count=1) combined with required=True does not raise at construction time and does not produce contradictory validation behavior.
+  9. Option(["-x"], multiple=True, nargs=2, min_count=1, max_count=3) with two invocations (-x a b -x c d) succeeds (occurrence count 2, within bounds); with four invocations fails (occurrence count 4, exceeds max).
+  10. All existing Click tests pass without modification.
