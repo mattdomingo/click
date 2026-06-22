@@ -1,0 +1,57 @@
+# Summary
+
+# Click currently has no built-in mechanism for giving a subcommand multiple names. The examples/aliases/ example demonstrates a workaround via a custom AliasedGroup subclass, but this workaround doesn't integrate with Click's introspection API (to_info_dict()), requires maintaining a separate subclass, and is not available to users without copying the example. This issue adds first-class aliases support directly to Command.
+
+# Motivation
+
+Aliases are a common need in real CLI tools. The git CLI has dozens of aliasable commands. Tools with long subcommand names (generate, synchronize, initialize) benefit from short aliases (gen, sync, init). Without native support, every Click user who wants aliases must implement the AliasedGroup pattern and lose integration with shell completion, help formatters, and introspection tools.
+
+#Expected behavior
+
+After this change, the following usage must work correctly:
+```
+  @click.group()
+  @click.pass_context
+  def cli(ctx):
+      if ctx.invoked_subcommand:
+          click.echo(f"Invoking: {ctx.invoked_subcommand}")
+
+  @cli.command(aliases=["g", "gen"])
+  def generate():
+      click.echo("Generated!")
+```
+
+  1. cli generate, cli g, and cli gen each invoke the generate command and produce Generated!.
+  2. The --help output for cli lists g and gen as valid commands (they appear as separate entries).
+  3. Shell tab completion for cli  offers generate, g, and gen as completions.
+  4. Typing cli "gne" (misspelling) suggests the alias gen in the did-you-mean error output, since gen is in the group's command table.
+  5. When cli g is invoked, the group callback (ctx.invoked_subcommand) receives "generate" — the canonical command name — not the alias string "g".
+  6. Command.to_info_dict() includes an "aliases" key listing the aliases as a sequence.
+  7. Group.to_info_dict()["commands"] contains only canonical command names as keys. If generate has aliases ["g", "gen"], the commands dict has exactly one entry for generate, not three entries for g, gen, and generate.
+  8. The @cli.command(aliases=["g", "gen"]) decorator syntax registers aliases at decoration time.
+
+# Constraints
+
+- Aliases must behave identically to the canonical name for invocation, help, completion, and error suggestions. The only behavioral distinction is that ctx.invoked_subcommand in the parent group callback always resolves to the canonical name regardless of which alias was used.
+- Aliases are declared on the Command and registered automatically when the command is added to a Group. Aliases added to a command after it has been registered with a group are NOT automatically reflected (no retroactive registration).
+- Command.aliases should be a Sequence[str]. An empty sequence is the default and is equivalent to no aliases.
+- Group.to_info_dict() must deduplicate so each command appears exactly once, under its canonical name. Alias names do not appear as top-level keys in the commands dict; alias information is available via each command's own to_info_dict()["aliases"].
+- Command.name is always the canonical name. Aliases are secondary names only.
+- token_normalize_func: if a context has a token_normalize_func set (e.g., str.lower for case-insensitive matching), aliases are stored in their raw form and are subject to the same normalization pass that already applies to all command names in resolve_command(). No special andling of token_normalize_func for aliases is required.
+- Do not modify any existing behavior. All existing tests must continue to pass.
+
+# Acceptance criteria
+
+  1. cli g invokes generate's callback successfully.
+  2. cli gen invokes generate's callback successfully.
+  3. cli generate continues to work as before.
+  4. cli --help output includes entries for g, gen, and generate.
+  5. Shell completion offers g, gen, and generate when completing the group.
+  6. cli gne (misspelling) suggests gen or generate in the error output.
+  7. Inside the group callback, ctx.invoked_subcommand is "generate" when cli g is invoked, not "g".
+  8. generate_cmd.to_info_dict()["aliases"] is ["g", "gen"].
+  9. cli_group.to_info_dict()["commands"] has exactly one key for generate (not three).
+  10. @cli.command(aliases=["g", "gen"]) and cli.add_command(generate_cmd) (where generate_cmd was constructed with aliases=["g", "gen"]) both register aliases correctly.
+  11. A Command with no aliases has aliases == [] (or empty sequence) and to_info_dict()["aliases"] == [].
+  12. All existing Click tests pass without modification.
+
