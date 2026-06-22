@@ -55,6 +55,9 @@ from .termui import unstyle as unstyle
 from .types import BOOL as BOOL
 from .types import Choice as Choice
 from .types import DateTime as DateTime
+from .types import DECIMAL as DECIMAL
+from .types import DecimalParamType as DecimalParamType
+from .types import DecimalRange as DecimalRange
 from .types import File as File
 from .types import FLOAT as FLOAT
 from .types import FloatRange as FloatRange

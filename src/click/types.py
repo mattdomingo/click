@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import abc
 import collections.abc as cabc
+import decimal
 import enum
 import os
 import stat
@@ -758,6 +759,72 @@ class FloatRange(_NumberRangeBase[float, float], FloatParamType):
         raise RuntimeError("Clamping is not supported for open bounds.")
 
 
+class DecimalParamType(_NumberParamTypeBase[str | decimal.Decimal, decimal.Decimal]):
+    name = "decimal"
+    _number_class = decimal.Decimal
+
+    def convert(
+        self, value: str | decimal.Decimal, param: Parameter | None, ctx: Context | None
+    ) -> decimal.Decimal:
+        if isinstance(value, decimal.Decimal):
+            return value
+
+        try:
+            return decimal.Decimal(value)
+        except (ValueError, decimal.InvalidOperation):
+            self.fail(
+                _("{value!r} is not a valid {number_type}.").format(
+                    value=value, number_type=self.name
+                ),
+                param,
+                ctx,
+            )
+
+    def __repr__(self) -> str:
+        return "DECIMAL"
+
+
+class DecimalRange(_NumberRangeBase[decimal.Decimal, decimal.Decimal], DecimalParamType):
+    """Restrict a :data:`click.DECIMAL` value to a range of accepted
+    values. See :ref:`ranges`.
+
+    If ``min`` or ``max`` are not passed, any value is accepted in that
+    direction. If ``min_open`` or ``max_open`` are enabled, the
+    corresponding boundary is not included in the range.
+
+    If ``clamp`` is enabled, a value outside the range is clamped to the
+    boundary instead of failing. This is not supported if either
+    boundary is marked ``open``.
+
+    .. versionadded:: 8.2
+    """
+
+    name = "decimal range"
+
+    def __init__(
+        self,
+        min: decimal.Decimal | None = None,
+        max: decimal.Decimal | None = None,
+        min_open: bool = False,
+        max_open: bool = False,
+        clamp: bool = False,
+    ) -> None:
+        super().__init__(
+            min=min, max=max, min_open=min_open, max_open=max_open, clamp=clamp
+        )
+
+        if (min_open or max_open) and clamp:
+            raise TypeError("Clamping is not supported for open bounds.")
+
+    def _clamp(
+        self, bound: decimal.Decimal, dir: t.Literal[1, -1], open: bool
+    ) -> decimal.Decimal:
+        if not open:
+            return bound
+
+        raise RuntimeError("Clamping is not supported for open bounds.")
+
+
 class BoolParamType(ParamType[bool]):
     name = "boolean"
 
@@ -1315,6 +1382,9 @@ def convert_type(
     if guessed is float:
         return FLOAT
 
+    if guessed is decimal.Decimal:
+        return DECIMAL
+
     if guessed is bool:
         return BOOL
 
@@ -1358,6 +1428,10 @@ INT: t.Final[IntParamType] = IntParamType()
 #: A floating point value parameter.  This can also be selected by using
 #: ``float`` as type.
 FLOAT: t.Final[FloatParamType] = FloatParamType()
+
+#: A decimal value parameter.  This can also be selected by using
+#: ``decimal.Decimal`` as type.
+DECIMAL: t.Final[DecimalParamType] = DecimalParamType()
 
 #: A boolean parameter.  This is the default for boolean flags.  This can
 #: also be selected by using ``bool`` as a type.

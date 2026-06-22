@@ -34,6 +34,7 @@ ALLOWED_IMPORTS = {
     "configparser",
     "contextlib",
     "datetime",
+    "decimal",
     "enum",
     "errno",
     "fcntl",

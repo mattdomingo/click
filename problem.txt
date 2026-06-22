@@ -1,0 +1,50 @@
+# Summary
+Click provides INT, FLOAT, and their constrained variants IntRange/FloatRange as first-class numeric parameter types. This issue tracks adding an equivalent for decimal.Decimal.
+
+Financial CLIs, scientific measurement tools, and any application that cannot accept floating-point representation errors currently have no clean way to accept precise decimal values on the command line without writing a custom ParamType subclass. A built-in DECIMAL type closes this gap and integrates naturally into Click's existing numeric-type ecosystem.
+
+# Expected behavior
+
+After this change, the following must work:
+```
+import decimal
+import click
+
+@click.command()
+@click.option("--price", type=click.DECIMAL, help="Price in dollars")
+def order(price):
+    click.echo(price)
+
+@click.command()
+@click.option("--rate", type=click.DecimalRange(
+    decimal.Decimal("0"), decimal.Decimal("1")
+), help="Rate between 0 and 1")
+def set_rate(rate):
+    click.echo(rate)
+```
+
+1. --price 1.99 must parse to decimal.Decimal("1.99"), not float.
+2. Using type=decimal.Decimal directly in an @click.option decorator must produce the same type as type=click.DECIMAL.
+3. --price abc must produce a BadParameter error with a message consistent with existing numeric type error messages.
+4. DecimalRange must accept optional min, max, min_open, max_open, and clamp arguments.
+5. DecimalRange must display the range in help text in the same format as IntRange/FloatRange (e.g., 0<=x<=1).
+6. click.DECIMAL, click.DecimalParamType, and click.DecimalRange must all be importable directly from the click package.
+
+# Constraints
+- Follow the conventions established by the existing numeric types and their bases classes. Do this carefully, as the implementation should slot in as a natural peer.
+- Values that are already decimal.Decimal instances (for example, passed programmatically) must be accepted withuot error.
+- Do not break any existing tests. Verify the full test suite passes after your changes, including tests unrelated to the new type.
+- The type name used in help text and error messages must follow the existing convention of already existing numeric types
+
+# Acceptance Criteria
+1. click.DECIMAL.convert("3.14", None, None) == decimal.Decimal("3.14")
+2. click.DECIMAL.convert(decimal.Decimal("2.5"), None, None) == decimal.Decimal("2.5")
+3. click.DECIMAL.convert("not_a_number", None, None) raises click.BadParameter
+4. click.DecimalRange(decimal.Decimal("0"), decimal.Decimal("10")).convert("5.5", None, None) == decimal.Decimal("5.5")
+5. click.DecimalRange(decimal.Decimal("0"), decimal.Decimal("10")).convert("11", None, None) raises click.BadParameter
+6. click.DecimalRange(decimal.Decimal("0"), decimal.Decimal("10"), clamp=True).convert("11", None, None) == decimal.Decimal("10")
+7. Invoking a command with type=click.DECIMAL and providing a valid decimal string passes the decimal.Decimal value to the callback, not a float or str.
+8. Invoking a command with type=decimal.Decimal (the class, not an instance) produces the same behavior as type=click.DECIMAL.
+9. click.DECIMAL, click.DecimalParamType, click.DecimalRange are importable with import click.
+10. click.DECIMAL.to_info_dict() returns a dict with "param_type" and "name" keys consistent with the ParamTypeInfoDict schema.
+11. All existing tests pass without modification to their assertions.
